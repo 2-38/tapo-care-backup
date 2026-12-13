@@ -5,6 +5,7 @@ import argparse
 import json
 from pathlib import Path
 import sys
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from .api import TapoApiError, TapoCareClient, TapoCloudClient, login_from_env_or_prompt
 from .config import DEFAULT_CONFIG_PATH, load_session, save_session
@@ -41,11 +42,33 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _days(value: str) -> int:
+    days = int(value)
+    if days < 0:
+        raise argparse.ArgumentTypeError("use 0 for today or a positive number of previous days")
+    return days
+
+
+def _page_size(value: str) -> int:
+    size = int(value)
+    if size < 1:
+        raise argparse.ArgumentTypeError("page size must be at least 1")
+    return size
+
+
+def _timezone(value: str) -> str:
+    try:
+        ZoneInfo(value)
+    except (ValueError, ZoneInfoNotFoundError) as exc:
+        raise argparse.ArgumentTypeError("use an available timezone such as Asia/Tokyo or UTC") from exc
+    return value
+
+
 def _add_video_filters(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--device-id", help="Only use a specific Tapo deviceId")
-    parser.add_argument("--days", type=int, default=1, help="Number of previous local days to include, plus today")
-    parser.add_argument("--timezone", default="Asia/Tokyo", help="Timezone used for date boundaries")
-    parser.add_argument("--page-size", type=int, default=3000)
+    parser.add_argument("--days", type=_days, default=1, help="Number of previous local days to include, plus today")
+    parser.add_argument("--timezone", type=_timezone, default="Asia/Tokyo", help="Timezone used for date boundaries")
+    parser.add_argument("--page-size", type=_page_size, default=3000)
 
 
 def _camera_devices(session_path: Path):
