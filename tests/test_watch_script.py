@@ -27,3 +27,14 @@ def test_watch_script_stays_silent_for_transient_network_errors(monkeypatch, cap
     captured = capsys.readouterr()
     assert captured.out == ""
     assert captured.err == ""
+
+
+def test_watch_script_reports_bad_page_size_without_printing_its_value(monkeypatch, capsys):
+    script = _load_watch_script()
+    monkeypatch.setenv("TAPO_WATCH_PAGE_SIZE", "invalid-input")
+    monkeypatch.setattr(script, "run_watch_once", script.settings_from_env)
+
+    assert script.main() == 0
+    output = capsys.readouterr().out
+    assert "TAPO_WATCH_PAGE_SIZE" in output
+    assert "invalid-input" not in output

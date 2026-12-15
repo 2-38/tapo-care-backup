@@ -10,7 +10,7 @@ from __future__ import annotations
 import os
 
 from tapo_care_backup.api import TapoApiError, TRANSIENT_REQUEST_ERRORS
-from tapo_care_backup.monitor import format_slack_message, run_watch_once, settings_from_env
+from tapo_care_backup.monitor import WatchSettingsError, format_slack_message, run_watch_once, settings_from_env
 
 
 def main() -> int:
@@ -27,6 +27,9 @@ def main() -> int:
     except TRANSIENT_REQUEST_ERRORS:
         # Tapo Care's private API can intermittently timeout. Stay silent so the
         # next cron tick can retry without spamming Slack.
+        return 0
+    except WatchSettingsError as exc:
+        print(f"⚠️ Tapo Care: {exc}")
         return 0
     except TapoApiError as exc:
         print(f"⚠️ Tapo Care監視エラー: {exc}")

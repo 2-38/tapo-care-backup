@@ -185,6 +185,10 @@ def effective_notify_event_types(settings: WatchSettings) -> tuple[str, ...] | N
     return settings.notify_event_types
 
 
+class WatchSettingsError(ValueError):
+    """A configuration error safe to display without exposing input values."""
+
+
 def settings_from_env() -> WatchSettings:
     bootstrap_mode = os.environ.get("TAPO_WATCH_BOOTSTRAP", "mark_seen")
     if bootstrap_mode not in {"mark_seen", "download_existing"}:
@@ -197,9 +201,9 @@ def settings_from_env() -> WatchSettings:
     try:
         page_size = int(os.environ.get("TAPO_WATCH_PAGE_SIZE", "500"))
     except ValueError:
-        raise ValueError("TAPO_WATCH_PAGE_SIZE must be a positive integer") from None
+        raise WatchSettingsError("TAPO_WATCH_PAGE_SIZE must be a positive integer") from None
     if page_size < 1:
-        raise ValueError("TAPO_WATCH_PAGE_SIZE must be a positive integer")
+        raise WatchSettingsError("TAPO_WATCH_PAGE_SIZE must be a positive integer")
     return WatchSettings(
         days=int(os.environ.get("TAPO_WATCH_DAYS", "1")),
         timezone_name=os.environ.get("TAPO_WATCH_TIMEZONE", "Asia/Tokyo"),
