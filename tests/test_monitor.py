@@ -709,3 +709,15 @@ def test_grid_attachment_includes_all_notified_clips_even_when_message_list_is_l
     assert f"MEDIA:{grid}" in message
     assert "ほか15件もグリッド内に含めて保存済みです。" in message
     assert "12.ts" not in message
+
+
+@pytest.mark.parametrize("value", ["0", "-1", "abc", ""])
+def test_watch_rejects_invalid_page_size_with_setting_name(monkeypatch, value):
+    monkeypatch.setenv("TAPO_WATCH_PAGE_SIZE", value)
+    with pytest.raises(ValueError, match="TAPO_WATCH_PAGE_SIZE"):
+        settings_from_env()
+
+
+def test_watch_preserves_explicit_page_size(monkeypatch):
+    monkeypatch.setenv("TAPO_WATCH_PAGE_SIZE", "17")
+    assert settings_from_env().page_size == 17
