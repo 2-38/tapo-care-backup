@@ -50,7 +50,10 @@ def _event_types_for_item(item: dict[str, Any]) -> tuple[str, ...]:
             event_types.append(event_type)
 
     add(item.get("eventType") or item.get("eventTypeName"))
-    for event_type in item.get("eventTypeList") or item.get("event_type_list") or []:
+    labels = item.get("eventTypeList") or item.get("event_type_list") or []
+    if isinstance(labels, str):
+        labels = [labels]
+    for event_type in labels:
         add(event_type)
     for info in item.get("eventTypeInfos") or item.get("event_type_infos") or []:
         if isinstance(info, dict):

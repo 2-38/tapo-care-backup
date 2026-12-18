@@ -58,3 +58,14 @@ def test_iter_download_candidates_extracts_event_types_from_tapo_metadata():
     candidate = next(iter_download_candidates(payload, device_alias="cam"))
 
     assert candidate.event_types == ("MOTION", "PD")
+
+
+def test_scalar_event_list_keeps_whole_label_and_deduplicates_infos():
+    item = {
+        "eventLocalTime": "2026-06-20 12:34:56",
+        "eventTypeList": " motion ",
+        "eventTypeInfos": [{"eventTypeName": "Motion"}, {"eventType": "person"}],
+        "video": [{"uri": "https://example.test/plain.mp4"}],
+    }
+    candidate, = iter_download_candidates({"index": [item]}, "camera")
+    assert candidate.event_types == ("MOTION", "PERSON")
