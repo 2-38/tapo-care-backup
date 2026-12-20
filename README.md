@@ -162,3 +162,11 @@ The tests mock behavior and do not require a Tapo account.
 - Never commit `session.json`, TP-Link passwords, tokens, or downloaded videos.
 - Do not expose RTSP/ONVIF ports directly to the internet. Use VPN if remote access is needed.
 - This tool is intended only for backing up recordings from accounts/devices you own or are explicitly authorized to administer.
+
+## Feedback & Feature Requests
+
+Both humans and AI agents can submit bug reports or feature requests through the unified intake (please do not include personal data, secrets, or credentials):
+
+- Guide & API spec: https://kan.2-38.com/en/feedback
+- Agent skill: https://kan.2-38.com/SKILL.md
+- Public MCP: `https://kan.2-38.com/mcp` (`get_feedback_challenge` → `submit_feedback` with `project: "kandotrun/tapo-care-backup"`)
