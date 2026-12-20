@@ -35,6 +35,32 @@ BROKEN
     }
 
 
+def test_load_env_file_strips_only_one_matching_outer_quote_pair(tmp_path):
+    env_file = tmp_path / "monitor.env"
+    env_file.write_text(
+        "\n".join(
+            [
+                "DOUBLE_INNER_SINGLE=\"abc'def'\"",
+                "SINGLE_INNER_DOUBLE='abc\"def\"'",
+                "SINGLE_CHAR_QUOTE=\"'\"",
+                "UNQUOTED_TRAILING_QUOTE=abc'",
+                "MISMATCHED=\"abc'",
+                "DOUBLE_NESTED=\"\"secret\"\"",
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    assert load_env_file(env_file) == {
+        "DOUBLE_INNER_SINGLE": "abc'def'",
+        "SINGLE_INNER_DOUBLE": 'abc"def"',
+        "SINGLE_CHAR_QUOTE": "'",
+        "UNQUOTED_TRAILING_QUOTE": "abc'",
+        "MISMATCHED": "\"abc'",
+        "DOUBLE_NESTED": '"secret"',
+    }
+
+
 def test_stable_clip_id_ignores_temporary_url_hash_suffix():
     a = DownloadCandidate("Front", "2026-06-20 12:34:56", "https://example.test/a?sig=1", None, "Front/2026-06-20/2026-06-20_12-34-56_0_aaaaaaaaaa.ts")
     b = DownloadCandidate("Front", "2026-06-20 12:34:56", "https://example.test/a?sig=2", None, "Front/2026-06-20/2026-06-20_12-34-56_0_bbbbbbbbbb.ts")
