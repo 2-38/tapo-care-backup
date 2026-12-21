@@ -793,3 +793,16 @@ def test_format_slack_message_clamps_negative_max_attachments(tmp_path):
         assert "新規録画: 2件" in message
         assert "ほか2件はローカルに保存済みです。" in message
         assert "MEDIA:" not in message
+
+
+def test_watch_default_timezone_resolves_via_tzdata_without_system_tzpath(monkeypatch):
+    import zoneinfo
+
+    monkeypatch.delenv("TAPO_WATCH_TIMEZONE", raising=False)
+    original_tzpath = zoneinfo.TZPATH
+    zoneinfo.reset_tzpath(())
+    try:
+        settings = settings_from_env()
+        assert settings.timezone_name == "Asia/Tokyo"
+    finally:
+        zoneinfo.reset_tzpath(original_tzpath)
