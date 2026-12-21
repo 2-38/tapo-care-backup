@@ -802,7 +802,9 @@ def test_watch_default_timezone_resolves_via_tzdata_without_system_tzpath(monkey
     original_tzpath = zoneinfo.TZPATH
     zoneinfo.reset_tzpath(())
     try:
+        zoneinfo.ZoneInfo.clear_cache()
         settings = settings_from_env()
         assert settings.timezone_name == "Asia/Tokyo"
     finally:
         zoneinfo.reset_tzpath(original_tzpath)
+        zoneinfo.ZoneInfo.clear_cache()
