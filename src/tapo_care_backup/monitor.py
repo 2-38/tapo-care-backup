@@ -205,11 +205,11 @@ def _env_int_min(name: str, default: int, *, minimum: int, description: str) -> 
 def _env_timezone(name: str, default: str) -> str:
     value = os.environ.get(name, default).strip()
     if not value:
-        raise WatchSettingsError(f"{name} must be a valid timezone")
+        raise WatchSettingsError(f"{name} must be an available timezone")
     try:
         ZoneInfo(value)
     except (ValueError, ZoneInfoNotFoundError):
-        raise WatchSettingsError(f"{name} must be a valid timezone") from None
+        raise WatchSettingsError(f"{name} must be an available timezone") from None
     return value
 
 
@@ -677,12 +677,13 @@ def format_slack_message(result: WatchResult, max_attachments: int = 3, notify_b
         event_part = f" / {event_label}" if event_label else ""
         lines.append(f"- {clip.event_local_time} / {clip.device_alias}{event_part} / {clip.path.name}")
     remaining = len(notify_clips) - len(attachment_clips)
+    has_grid_attachment = limit > 0 and result.combined_attachment and len(notify_clips) > 1
     if remaining > 0:
-        if result.combined_attachment:
+        if has_grid_attachment:
             lines.append(f"ほか{remaining}件もグリッド内に含めて保存済みです。")
         else:
             lines.append(f"ほか{remaining}件はローカルに保存済みです。")
-    if result.combined_attachment and len(notify_clips) > 1:
+    if has_grid_attachment:
         lines.append(f"MEDIA:{result.combined_attachment}")
     else:
         for clip in attachment_clips:

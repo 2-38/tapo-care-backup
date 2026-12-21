@@ -786,8 +786,10 @@ def test_format_slack_message_clamps_negative_max_attachments(tmp_path):
             SavedClip("cam", "2026-06-20 12:00:00", tmp_path / "one.mp4", "1"),
             SavedClip("cam", "2026-06-20 12:01:00", tmp_path / "two.mp4", "2"),
         ],
+        combined_attachment=tmp_path / "grid.mp4",
     )
-    message = format_slack_message(result, max_attachments=-1)
-    assert "新規録画: 2件" in message
-    assert "ほか2件はローカルに保存済みです。" in message
-    assert "MEDIA:" not in message
+    for limit in (0, -1):
+        message = format_slack_message(result, max_attachments=limit)
+        assert "新規録画: 2件" in message
+        assert "ほか2件はローカルに保存済みです。" in message
+        assert "MEDIA:" not in message
