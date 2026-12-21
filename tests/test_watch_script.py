@@ -38,3 +38,20 @@ def test_watch_script_reports_bad_page_size_without_printing_its_value(monkeypat
     output = capsys.readouterr().out
     assert "TAPO_WATCH_PAGE_SIZE" in output
     assert "invalid-input" not in output
+
+
+def test_watch_script_reports_bad_days_and_timezone_without_printing_values(monkeypatch, capsys):
+    script = _load_watch_script()
+    monkeypatch.setattr(script, "run_watch_once", script.settings_from_env)
+
+    for env_name, bad_value in [
+        ("TAPO_WATCH_DAYS", "bad-days-secret"),
+        ("TAPO_WATCH_MAX_ATTACHMENTS", "-5"),
+        ("TAPO_WATCH_TIMEZONE", "Secret/Zone"),
+    ]:
+        monkeypatch.setenv(env_name, bad_value)
+        assert script.main() == 0
+        output = capsys.readouterr().out
+        assert env_name in output
+        assert bad_value not in output
+        monkeypatch.delenv(env_name)
