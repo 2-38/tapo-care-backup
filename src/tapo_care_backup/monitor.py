@@ -12,6 +12,7 @@ import re
 import shutil
 import subprocess
 from typing import Iterable, Mapping, Sequence
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from .api import TapoApiError, TapoCareClient, TapoCloudClient, TapoDevice
 from .config import StoredSession, load_session, save_session
@@ -191,6 +192,27 @@ class WatchSettingsError(ValueError):
     """A configuration error safe to display without exposing input values."""
 
 
+def _env_int_min(name: str, default: int, *, minimum: int, description: str) -> int:
+    try:
+        value = int(os.environ.get(name, str(default)))
+    except ValueError:
+        raise WatchSettingsError(f"{name} must be {description}") from None
+    if value < minimum:
+        raise WatchSettingsError(f"{name} must be {description}")
+    return value
+
+
+def _env_timezone(name: str, default: str) -> str:
+    value = os.environ.get(name, default).strip()
+    if not value:
+        raise WatchSettingsError(f"{name} must be a valid timezone")
+    try:
+        ZoneInfo(value)
+    except (ValueError, ZoneInfoNotFoundError):
+        raise WatchSettingsError(f"{name} must be a valid timezone") from None
+    return value
+
+
 def settings_from_env() -> WatchSettings:
     bootstrap_mode = os.environ.get("TAPO_WATCH_BOOTSTRAP", "mark_seen")
     if bootstrap_mode not in {"mark_seen", "download_existing"}:
@@ -200,17 +222,15 @@ def settings_from_env() -> WatchSettings:
         attachment_format = "mp4"
     grid_attachments = _env_truthy(os.environ.get("TAPO_WATCH_GRID_ATTACHMENTS"))
     notify_event_types = None if grid_attachments else parse_notify_event_types(os.environ.get("TAPO_WATCH_NOTIFY_EVENT_TYPES"))
-    try:
-        page_size = int(os.environ.get("TAPO_WATCH_PAGE_SIZE", "500"))
-    except ValueError:
-        raise WatchSettingsError("TAPO_WATCH_PAGE_SIZE must be a positive integer") from None
-    if page_size < 1:
-        raise WatchSettingsError("TAPO_WATCH_PAGE_SIZE must be a positive integer")
+    page_size = _env_int_min("TAPO_WATCH_PAGE_SIZE", 500, minimum=1, description="a positive integer")
+    days = _env_int_min("TAPO_WATCH_DAYS", 1, minimum=0, description="a non-negative integer")
+    max_attachments = _env_int_min("TAPO_WATCH_MAX_ATTACHMENTS", 3, minimum=0, description="a non-negative integer")
+    timezone_name = _env_timezone("TAPO_WATCH_TIMEZONE", "Asia/Tokyo")
     return WatchSettings(
-        days=int(os.environ.get("TAPO_WATCH_DAYS", "1")),
-        timezone_name=os.environ.get("TAPO_WATCH_TIMEZONE", "Asia/Tokyo"),
+        days=days,
+        timezone_name=timezone_name,
         page_size=page_size,
-        max_attachments=int(os.environ.get("TAPO_WATCH_MAX_ATTACHMENTS", "3")),
+        max_attachments=max_attachments,
         bootstrap_mode=bootstrap_mode,
         attachment_format=attachment_format,
         notify_event_types=notify_event_types,
@@ -650,12 +670,13 @@ def format_slack_message(result: WatchResult, max_attachments: int = 3, notify_b
     if not notify_clips:
         return ""
     lines = [_notification_header(result, len(notify_clips))]
-    attachment_clips = notify_clips[:max_attachments]
+    limit = max(0, max_attachments)
+    attachment_clips = notify_clips[:limit]
     for clip in attachment_clips:
         event_label = _event_types_label(clip.event_types)
         event_part = f" / {event_label}" if event_label else ""
         lines.append(f"- {clip.event_local_time} / {clip.device_alias}{event_part} / {clip.path.name}")
-    remaining = len(notify_clips) - max_attachments
+    remaining = len(notify_clips) - len(attachment_clips)
     if remaining > 0:
         if result.combined_attachment:
             lines.append(f"ほか{remaining}件もグリッド内に含めて保存済みです。")

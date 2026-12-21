@@ -747,3 +747,47 @@ def test_watch_rejects_invalid_page_size_with_setting_name(monkeypatch, value):
 def test_watch_preserves_explicit_page_size(monkeypatch):
     monkeypatch.setenv("TAPO_WATCH_PAGE_SIZE", "17")
     assert settings_from_env().page_size == 17
+
+
+@pytest.mark.parametrize("env_name", ["TAPO_WATCH_DAYS", "TAPO_WATCH_MAX_ATTACHMENTS"])
+@pytest.mark.parametrize("value", ["-1", "abc", ""])
+def test_watch_rejects_invalid_non_negative_int_settings(monkeypatch, env_name, value):
+    monkeypatch.setenv(env_name, value)
+    with pytest.raises(monitor.WatchSettingsError, match=env_name) as exc_info:
+        settings_from_env()
+    if value:
+        assert value not in str(exc_info.value)
+
+
+@pytest.mark.parametrize("value", ["", "   ", "Not/AZone"])
+def test_watch_rejects_invalid_timezone_without_echoing_value(monkeypatch, value):
+    monkeypatch.setenv("TAPO_WATCH_TIMEZONE", value)
+    with pytest.raises(monitor.WatchSettingsError, match="TAPO_WATCH_TIMEZONE") as exc_info:
+        settings_from_env()
+    if value.strip():
+        assert value not in str(exc_info.value)
+
+
+def test_watch_allows_zero_days_and_zero_max_attachments(monkeypatch):
+    monkeypatch.setenv("TAPO_WATCH_DAYS", "0")
+    monkeypatch.setenv("TAPO_WATCH_MAX_ATTACHMENTS", "0")
+    monkeypatch.setenv("TAPO_WATCH_TIMEZONE", "UTC")
+    settings = settings_from_env()
+    assert settings.days == 0
+    assert settings.max_attachments == 0
+    assert settings.timezone_name == "UTC"
+
+
+def test_format_slack_message_clamps_negative_max_attachments(tmp_path):
+    result = WatchResult(
+        bootstrapped=False,
+        checked_candidates=2,
+        saved=[
+            SavedClip("cam", "2026-06-20 12:00:00", tmp_path / "one.mp4", "1"),
+            SavedClip("cam", "2026-06-20 12:01:00", tmp_path / "two.mp4", "2"),
+        ],
+    )
+    message = format_slack_message(result, max_attachments=-1)
+    assert "新規録画: 2件" in message
+    assert "ほか2件はローカルに保存済みです。" in message
+    assert "MEDIA:" not in message
