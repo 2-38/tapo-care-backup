@@ -141,3 +141,14 @@ def test_list_devices_falls_back_to_signed_endpoint_when_legacy_token_is_rejecte
     assert signed.last_request.qs["token"] == ["signed-token"]
     assert signed.last_request.headers["Content-Md5"]
     assert signed.last_request.headers["X-Authorization"].startswith("Timestamp=")
+
+
+def test_tapo_care_list_videos_rejects_injected_region_before_sending_auth_header(requests_mock):
+    import pytest
+
+    session = StoredSession(token="tok_secret", email="kan@example.com", region="evil.example/#")
+
+    with pytest.raises(ValueError, match="Invalid Tapo region"):
+        TapoCareClient(session).list_videos("device-1")
+
+    assert requests_mock.request_history == []

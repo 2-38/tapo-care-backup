@@ -20,3 +20,18 @@ def test_today_only_filter_and_explicit_timezone_are_preserved():
     args = _parser().parse_args(["list", "--days", "0", "--timezone", "UTC", "--page-size", "1"])
 
     assert (args.days, args.timezone, args.page_size) == (0, "UTC", 1)
+
+
+@pytest.mark.parametrize("bad_region", ["evil.example/#", "aps1@attacker.test", "bad/region", ""])
+def test_doctor_rejects_invalid_region_during_argument_parsing(bad_region, capsys):
+    with pytest.raises(SystemExit) as error:
+        _parser().parse_args(["doctor", "--region", bad_region])
+
+    assert error.value.code == 2
+    assert "--region" in capsys.readouterr().err
+
+
+def test_doctor_normalizes_valid_region():
+    args = _parser().parse_args(["doctor", "--region", " EUW1 "])
+
+    assert args.region == "euw1"

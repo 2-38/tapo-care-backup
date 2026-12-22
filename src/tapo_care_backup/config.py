@@ -7,6 +7,8 @@ import os
 from pathlib import Path
 import secrets
 
+from .region import DEFAULT_REGION, validate_region
+
 CONFIG_DIR = Path(os.environ.get("TAPO_CARE_BACKUP_CONFIG_DIR", Path.home() / ".config" / "tapo-care-backup"))
 DEFAULT_CONFIG_PATH = CONFIG_DIR / "session.json"
 
@@ -54,9 +56,17 @@ def load_session(path: Path = DEFAULT_CONFIG_PATH) -> StoredSession:
     token = data.get("token")
     if not isinstance(token, str) or not token.strip():
         raise ValueError("Invalid session cache: missing non-empty token")
+    raw_region = data.get("region", DEFAULT_REGION)
+    if raw_region is None:
+        region = DEFAULT_REGION
+    else:
+        try:
+            region = validate_region(raw_region)
+        except ValueError as exc:
+            raise ValueError("Invalid session cache: invalid region") from exc
     return StoredSession(
         token=token,
         email=data.get("email", ""),
-        region=data.get("region", "aps1"),
+        region=region,
         app_server_url=data.get("app_server_url"),
     )
