@@ -8,7 +8,7 @@ import sys
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from .api import TapoApiError, TapoCareClient, TapoCloudClient, login_from_env_or_prompt
-from .config import DEFAULT_CONFIG_PATH, load_session, save_session
+from .config import DEFAULT_CONFIG_PATH, SessionCacheError, load_session, save_session
 from .crypto import decrypt_tapo_payload
 from .region import DEFAULT_REGION, care_base_url, validate_region
 from .time_window import build_time_window
@@ -177,6 +177,9 @@ def main(argv: list[str] | None = None) -> int:
             return cmd_doctor(args)
     except FileNotFoundError as exc:
         print(f"No saved session. Run `tapo-care-backup login` first. ({exc})", file=sys.stderr)
+        return 2
+    except SessionCacheError as exc:
+        print(f"{exc}. Run `tapo-care-backup login` to refresh your saved session.", file=sys.stderr)
         return 2
     except TapoApiError as exc:
         print(f"Tapo API error: {exc}", file=sys.stderr)

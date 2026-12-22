@@ -15,7 +15,7 @@ from typing import Iterable, Mapping, Sequence
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from .api import TapoApiError, TapoCareClient, TapoCloudClient, TapoDevice
-from .config import StoredSession, load_session, save_session
+from .config import SessionCacheError, StoredSession, load_session, save_session
 from .crypto import decrypt_tapo_payload
 from .time_window import build_time_window
 from .video_index import DownloadCandidate, iter_download_candidates
@@ -281,7 +281,11 @@ def _credentials_available() -> bool:
 
 def load_or_login_session(paths: WatchPaths) -> StoredSession | None:
     if paths.session_file.exists():
-        return load_session(paths.session_file)
+        try:
+            return load_session(paths.session_file)
+        except SessionCacheError:
+            if not _credentials_available():
+                raise
     if not _credentials_available():
         return None
     session = TapoCloudClient().login_legacy(os.environ["TAPO_USERNAME"], os.environ["TAPO_PASSWORD"])

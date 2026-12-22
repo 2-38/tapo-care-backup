@@ -1,6 +1,6 @@
 import pytest
 
-from tapo_care_backup.cli import _parser
+from tapo_care_backup.cli import _parser, main
 
 
 @pytest.mark.parametrize("command", ["list", "download"])
@@ -35,3 +35,32 @@ def test_doctor_normalizes_valid_region():
     args = _parser().parse_args(["doctor", "--region", " EUW1 "])
 
     assert args.region == "euw1"
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["devices"],
+        ["list", "--device-id", "cam-1"],
+        ["download", "--device-id", "cam-1"],
+    ],
+)
+@pytest.mark.parametrize(
+    "payload",
+    [
+        '{"token": "tok_123", "region": ""}',
+        '{"token": "tok_123", "region": "evil.example/#"}',
+        "{not-json",
+    ],
+)
+def test_main_handles_invalid_session_cache_with_login_guidance(tmp_path, argv, payload, capsys):
+    session_path = tmp_path / "session.json"
+    session_path.write_text(payload, encoding="utf-8")
+
+    code = main(["--config", str(session_path), *argv])
+
+    assert code == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "tapo-care-backup login" in captured.err
+    assert "Invalid session cache" in captured.err

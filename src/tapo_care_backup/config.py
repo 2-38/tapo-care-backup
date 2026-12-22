@@ -13,6 +13,10 @@ CONFIG_DIR = Path(os.environ.get("TAPO_CARE_BACKUP_CONFIG_DIR", Path.home() / ".
 DEFAULT_CONFIG_PATH = CONFIG_DIR / "session.json"
 
 
+class SessionCacheError(ValueError):
+    """Raised when a saved session cache file is malformed or invalid."""
+
+
 @dataclass(frozen=True)
 class StoredSession:
     token: str
@@ -50,12 +54,15 @@ def save_session(session: StoredSession, path: Path = DEFAULT_CONFIG_PATH) -> No
 def load_session(path: Path = DEFAULT_CONFIG_PATH) -> StoredSession:
     """Load a cached session token."""
     path = Path(path)
-    data = json.loads(path.read_text(encoding="utf-8"))
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise SessionCacheError("Invalid session cache: malformed JSON") from exc
     if not isinstance(data, dict):
-        raise ValueError("Invalid session cache: expected a JSON object")
+        raise SessionCacheError("Invalid session cache: expected a JSON object")
     token = data.get("token")
     if not isinstance(token, str) or not token.strip():
-        raise ValueError("Invalid session cache: missing non-empty token")
+        raise SessionCacheError("Invalid session cache: missing non-empty token")
     raw_region = data.get("region", DEFAULT_REGION)
     if raw_region is None:
         region = DEFAULT_REGION
@@ -63,7 +70,7 @@ def load_session(path: Path = DEFAULT_CONFIG_PATH) -> StoredSession:
         try:
             region = validate_region(raw_region)
         except ValueError as exc:
-            raise ValueError("Invalid session cache: invalid region") from exc
+            raise SessionCacheError("Invalid session cache: invalid region") from exc
     return StoredSession(
         token=token,
         email=data.get("email", ""),
