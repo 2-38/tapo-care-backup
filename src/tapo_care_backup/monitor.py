@@ -346,7 +346,8 @@ def write_bytes_atomic(path: Path, data: bytes) -> None:
     a partial clip for a finished backup.
     """
     path = Path(path)
-    tmp = path.with_name(f".{path.name}.{os.getpid()}.{secrets.token_hex(6)}.tmp")
+    # Short, name-independent temp name: never exceeds the filesystem filename limit.
+    tmp = path.with_name(f".tapo-{os.getpid()}-{secrets.token_hex(6)}.tmp")
     try:
         with open(tmp, "wb") as handle:
             handle.write(data)
