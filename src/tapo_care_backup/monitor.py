@@ -9,6 +9,7 @@ import math
 import os
 from pathlib import Path
 import re
+import secrets
 import shutil
 import subprocess
 from typing import Iterable, Mapping, Sequence
@@ -335,6 +336,28 @@ def safe_output_path(output_dir: Path, relative_path: str) -> Path:
     return path
 
 
+def write_bytes_atomic(path: Path, data: bytes) -> None:
+    """Write ``data`` to ``path`` so readers never observe a truncated file.
+
+    The payload is written to a sibling temp file, flushed to disk and then moved
+    into place with ``os.replace``. If the process is interrupted (crash, disk
+    full, network-drive hiccup) the final path either keeps its previous complete
+    content or does not exist, so a later "skip existing" check can never mistake
+    a partial clip for a finished backup.
+    """
+    path = Path(path)
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.{secrets.token_hex(6)}.tmp")
+    try:
+        with open(tmp, "wb") as handle:
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
+
+
 def prepare_attachment_path(source_path: Path, attachment_format: str = "mp4") -> Path:
     """Return a Slack/Hermes-friendly attachment path for a saved clip.
 
@@ -614,7 +637,7 @@ def run_watch_once(paths: WatchPaths | None = None, settings: WatchSettings | No
         out_path.parent.mkdir(parents=True, exist_ok=True)
         if not out_path.exists():
             content = TapoCareClient(session).download_bytes(candidate.url)
-            out_path.write_bytes(decrypt_tapo_payload(content, candidate.key_b64))
+            write_bytes_atomic(out_path, decrypt_tapo_payload(content, candidate.key_b64))
         should_notify = should_notify_candidate(candidate, notification_filter)
         seen[clip_id] = {
             "first_seen_at": now,
