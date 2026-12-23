@@ -55,3 +55,17 @@ def test_watch_script_reports_bad_days_and_timezone_without_printing_values(monk
         assert env_name in output
         assert bad_value not in output
         monkeypatch.delenv(env_name)
+
+
+def test_watch_script_reports_invalid_session_cache_with_actionable_guidance(monkeypatch, capsys):
+    script = _load_watch_script()
+
+    def raise_cache_error():
+        raise script.SessionCacheError("Invalid session cache: invalid region")
+
+    monkeypatch.setattr(script, "run_watch_once", raise_cache_error)
+
+    assert script.main() == 0
+    output = capsys.readouterr().out
+    assert "Invalid session cache: invalid region" in output
+    assert "tapo-care-backup login" in output

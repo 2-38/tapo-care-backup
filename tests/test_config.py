@@ -3,7 +3,7 @@ import stat
 
 import pytest
 
-from tapo_care_backup.config import StoredSession, load_session, save_session
+from tapo_care_backup.config import SessionCacheError, StoredSession, load_session, save_session
 
 
 def test_save_session_writes_user_only_permissions(tmp_path):
@@ -32,9 +32,22 @@ def test_save_session_ignores_predictable_tmp_symlink_and_writes_0600_from_creat
     assert load_session(path) == session
 
 
-@pytest.mark.parametrize("payload", ["[]", "{}", '{"token": ""}', '{"token": "   "}', '{"token": 123}'])
+@pytest.mark.parametrize(
+    "payload",
+    [
+        "{",
+        "[]",
+        "{}",
+        '{"token": ""}',
+        '{"token": "   "}',
+        '{"token": 123}',
+        '{"token": "tok_123", "region": "evil.example/#"}',
+        '{"token": "tok_123", "region": ""}',
+        '{"token": "tok_123", "region": 42}',
+    ],
+)
 def test_load_session_rejects_malformed_cache(tmp_path, payload):
     path = tmp_path / "config.json"
     path.write_text(payload, encoding="utf-8")
-    with pytest.raises(ValueError, match="session"):
+    with pytest.raises(SessionCacheError, match="session"):
         load_session(path)

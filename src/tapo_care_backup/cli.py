@@ -8,8 +8,9 @@ import sys
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from .api import TapoApiError, TapoCareClient, TapoCloudClient, login_from_env_or_prompt
-from .config import DEFAULT_CONFIG_PATH, load_session, save_session
+from .config import DEFAULT_CONFIG_PATH, SessionCacheError, load_session, save_session
 from .crypto import decrypt_tapo_payload
+from .region import DEFAULT_REGION, care_base_url, validate_region
 from .time_window import build_time_window
 from .video_index import iter_download_candidates
 from .monitor import safe_output_path
@@ -37,7 +38,7 @@ def _parser() -> argparse.ArgumentParser:
     download.add_argument("--overwrite", action="store_true", help="Overwrite existing files")
 
     doctor = sub.add_parser("doctor", help="Probe Tapo Care API endpoint without credentials")
-    doctor.add_argument("--region", default="aps1")
+    doctor.add_argument("--region", type=_region, default=DEFAULT_REGION)
 
     return parser
 
@@ -62,6 +63,13 @@ def _timezone(value: str) -> str:
     except (ValueError, ZoneInfoNotFoundError) as exc:
         raise argparse.ArgumentTypeError("use an available timezone such as Asia/Tokyo or UTC") from exc
     return value
+
+
+def _region(value: str) -> str:
+    try:
+        return validate_region(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("use a TP-Link region code such as aps1, euw1, or use1") from exc
 
 
 def _add_video_filters(parser: argparse.ArgumentParser) -> None:
@@ -147,7 +155,7 @@ def cmd_download(args: argparse.Namespace) -> int:
 def cmd_doctor(args: argparse.Namespace) -> int:
     import requests
 
-    url = f"https://{args.region}-app-tapo-care.i.tplinknbu.com/v2/videos/list"
+    url = f"{care_base_url(args.region)}/v2/videos/list"
     response = requests.get(url, timeout=15, verify=False)
     print(f"{url} -> HTTP {response.status_code} {response.text[:160]}")
     return 0 if response.status_code in {401, 403} else 1
@@ -169,6 +177,9 @@ def main(argv: list[str] | None = None) -> int:
             return cmd_doctor(args)
     except FileNotFoundError as exc:
         print(f"No saved session. Run `tapo-care-backup login` first. ({exc})", file=sys.stderr)
+        return 2
+    except SessionCacheError as exc:
+        print(f"{exc}. Run `tapo-care-backup login` to refresh your saved session.", file=sys.stderr)
         return 2
     except TapoApiError as exc:
         print(f"Tapo API error: {exc}", file=sys.stderr)

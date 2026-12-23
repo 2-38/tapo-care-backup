@@ -808,3 +808,39 @@ def test_watch_default_timezone_resolves_via_tzdata_without_system_tzpath(monkey
     finally:
         zoneinfo.reset_tzpath(original_tzpath)
         zoneinfo.ZoneInfo.clear_cache()
+
+
+def test_load_or_login_session_reauthenticates_when_cached_session_has_invalid_region(tmp_path, monkeypatch):
+    session_file = tmp_path / "session.json"
+    session_file.write_text('{"token": "stale-token", "email": "kan@example.com", "region": ""}', encoding="utf-8")
+    paths = WatchPaths(tmp_path / "env", session_file, tmp_path / "state.json", tmp_path / "out")
+
+    refreshed = monitor.StoredSession(token="fresh-token", email="kan@example.com", region="aps1")
+    login_calls = []
+
+    class FakeCloud:
+        def login_legacy(self, username, password):
+            login_calls.append((username, password))
+            return refreshed
+
+    monkeypatch.setenv("TAPO_USERNAME", "kan@example.com")
+    monkeypatch.setenv("TAPO_PASSWORD", "secret-pass")
+    monkeypatch.setattr(monitor, "TapoCloudClient", lambda: FakeCloud())
+
+    result = monitor.load_or_login_session(paths)
+
+    assert result == refreshed
+    assert login_calls == [("kan@example.com", "secret-pass")]
+    assert monitor.load_session(session_file) == refreshed
+
+
+def test_load_or_login_session_raises_on_invalid_cache_without_credentials(tmp_path, monkeypatch):
+    session_file = tmp_path / "session.json"
+    session_file.write_text('{"token": "stale-token", "region": ""}', encoding="utf-8")
+    paths = WatchPaths(tmp_path / "env", session_file, tmp_path / "state.json", tmp_path / "out")
+
+    monkeypatch.delenv("TAPO_USERNAME", raising=False)
+    monkeypatch.delenv("TAPO_PASSWORD", raising=False)
+
+    with pytest.raises(monitor.SessionCacheError, match="invalid region"):
+        monitor.load_or_login_session(paths)
