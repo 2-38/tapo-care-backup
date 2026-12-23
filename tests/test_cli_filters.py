@@ -64,3 +64,43 @@ def test_main_handles_invalid_session_cache_with_login_guidance(tmp_path, argv, 
     assert captured.out == ""
     assert "tapo-care-backup login" in captured.err
     assert "Invalid session cache" in captured.err
+
+
+def test_download_does_not_leave_truncated_clip_when_save_fails(tmp_path, monkeypatch):
+    import os
+
+    import tapo_care_backup.cli as cli
+    from tapo_care_backup.video_index import DownloadCandidate
+
+    clip = DownloadCandidate(
+        "cam", "2026-06-20 12:00:00", "https://example.test/a.ts", None, "cam/2026-06-20/a.ts", ("MOTION",)
+    )
+
+    class FakeCare:
+        def __init__(self, session):
+            pass
+
+        def iter_video_pages(self, device_id, start, end, page_size):
+            yield {"total": 1}
+
+        def download_bytes(self, url):
+            return b"full-clip"
+
+    real_replace = os.replace
+
+    def flaky_replace(src, dst, *args, **kwargs):
+        if str(dst).endswith(".ts"):
+            raise OSError("simulated crash before the clip was committed")
+        return real_replace(src, dst, *args, **kwargs)
+
+    monkeypatch.setattr(cli, "load_session", lambda path: object())
+    monkeypatch.setattr(cli, "TapoCareClient", FakeCare)
+    monkeypatch.setattr(cli, "iter_download_candidates", lambda payload, alias: [clip])
+    monkeypatch.setattr(os, "replace", flaky_replace)
+    out_dir = tmp_path / "out"
+
+    with pytest.raises(OSError, match="simulated crash"):
+        main(["download", "--device-id", "cam-1", "--path", str(out_dir)])
+
+    assert not (out_dir / clip.relative_path).exists()
+    assert list(out_dir.rglob("*.tmp")) == []

@@ -13,7 +13,7 @@ from .crypto import decrypt_tapo_payload
 from .region import DEFAULT_REGION, care_base_url, validate_region
 from .time_window import build_time_window
 from .video_index import iter_download_candidates
-from .monitor import safe_output_path
+from .monitor import safe_output_path, write_bytes_atomic
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -145,7 +145,7 @@ def cmd_download(args: argparse.Namespace) -> int:
                     continue
                 out_path.parent.mkdir(parents=True, exist_ok=True)
                 content = care.download_bytes(candidate.url)
-                out_path.write_bytes(decrypt_tapo_payload(content, candidate.key_b64))
+                write_bytes_atomic(out_path, decrypt_tapo_payload(content, candidate.key_b64))
                 downloaded += 1
                 print(f"downloaded {out_path}")
     print(f"done: downloaded={downloaded} skipped={skipped}")

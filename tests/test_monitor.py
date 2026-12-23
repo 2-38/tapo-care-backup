@@ -1,3 +1,4 @@
+import os
 import pytest
 import tapo_care_backup.monitor as monitor
 from tapo_care_backup.monitor import (
@@ -844,3 +845,118 @@ def test_load_or_login_session_raises_on_invalid_cache_without_credentials(tmp_p
 
     with pytest.raises(monitor.SessionCacheError, match="invalid region"):
         monitor.load_or_login_session(paths)
+
+
+def _fail_final_replace(monkeypatch, suffix=".ts"):
+    """Simulate a crash/disk error right before a finished clip is moved into place."""
+    real_replace = os.replace
+
+    def flaky_replace(src, dst, *args, **kwargs):
+        if str(dst).endswith(suffix):
+            raise OSError("simulated crash before the clip was committed")
+        return real_replace(src, dst, *args, **kwargs)
+
+    monkeypatch.setattr(os, "replace", flaky_replace)
+
+
+def test_write_bytes_atomic_writes_and_replaces_existing_file(tmp_path):
+    target = tmp_path / "clip.ts"
+    target.write_bytes(b"old")
+
+    monitor.write_bytes_atomic(target, b"new-content")
+
+    assert target.read_bytes() == b"new-content"
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["clip.ts"]
+
+
+def test_write_bytes_atomic_leaves_no_partial_file_when_commit_fails(tmp_path, monkeypatch):
+    target = tmp_path / "clip.ts"
+    _fail_final_replace(monkeypatch)
+
+    with pytest.raises(OSError, match="simulated crash"):
+        monitor.write_bytes_atomic(target, b"payload")
+
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_write_bytes_atomic_keeps_previous_file_when_commit_fails(tmp_path, monkeypatch):
+    target = tmp_path / "clip.ts"
+    target.write_bytes(b"complete-old-clip")
+    _fail_final_replace(monkeypatch)
+
+    with pytest.raises(OSError):
+        monitor.write_bytes_atomic(target, b"payload")
+
+    assert target.read_bytes() == b"complete-old-clip"
+    assert [p.name for p in tmp_path.iterdir()] == ["clip.ts"]
+
+
+def test_run_watch_once_does_not_leave_truncated_clip_when_save_fails(tmp_path, monkeypatch):
+    paths = WatchPaths(
+        env_file=tmp_path / "missing.env",
+        session_file=tmp_path / "session.json",
+        state_file=tmp_path / "state.json",
+        output_dir=tmp_path / "out",
+    )
+    settings = WatchSettings(bootstrap_mode="download_existing", attachment_format="source", max_attachments=20)
+    clip = DownloadCandidate(
+        "cam", "2026-06-20 12:00:00", "https://example.test/a.ts", None, "cam/2026-06-20/a.ts", ("MOTION",)
+    )
+
+    class FakeCare:
+        def __init__(self, session):
+            pass
+
+        def download_bytes(self, url):
+            return b"full-clip"
+
+    monkeypatch.setattr(monitor, "load_or_login_session", lambda paths: object())
+    monkeypatch.setattr(monitor, "list_camera_devices", lambda session, paths: [monitor.TapoDevice("d1", "cam", "SMART.IPCAMERA")])
+    monkeypatch.setattr(monitor, "iter_candidates_for_devices", lambda session, devices, settings: [("d1", clip)])
+    monkeypatch.setattr(monitor, "TapoCareClient", FakeCare)
+    _fail_final_replace(monkeypatch)
+
+    with pytest.raises(OSError):
+        monitor.run_watch_once(paths, settings)
+
+    # A partial file here would be treated as "already downloaded" on the next run.
+    assert not (paths.output_dir / clip.relative_path).exists()
+    assert [p.name for p in (paths.output_dir / "cam" / "2026-06-20").iterdir()] == []
+
+
+def test_write_bytes_atomic_preserves_private_mode_of_existing_file(tmp_path):
+    target = tmp_path / "clip.ts"
+    target.write_bytes(b"old")
+    os.chmod(target, 0o600)
+    old_umask = os.umask(0o022)
+    try:
+        monitor.write_bytes_atomic(target, b"new")
+    finally:
+        os.umask(old_umask)
+
+    assert target.read_bytes() == b"new"
+    assert (target.stat().st_mode & 0o777) == 0o600
+
+
+def test_write_bytes_atomic_new_file_uses_default_umask(tmp_path):
+    target = tmp_path / "clip.ts"
+    old_umask = os.umask(0o027)
+    try:
+        monitor.write_bytes_atomic(target, b"new")
+    finally:
+        os.umask(old_umask)
+
+    assert (target.stat().st_mode & 0o777) == 0o640
+
+
+def test_write_bytes_atomic_reraises_original_error_when_cleanup_fails(tmp_path, monkeypatch):
+    target = tmp_path / "clip.ts"
+    _fail_final_replace(monkeypatch)
+
+    def broken_unlink(self, missing_ok=False):
+        raise PermissionError("cleanup failed")
+
+    monkeypatch.setattr(monitor.Path, "unlink", broken_unlink)
+
+    with pytest.raises(OSError, match="simulated crash"):
+        monitor.write_bytes_atomic(target, b"payload")

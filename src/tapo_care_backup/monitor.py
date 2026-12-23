@@ -9,7 +9,9 @@ import math
 import os
 from pathlib import Path
 import re
+import secrets
 import shutil
+import stat
 import subprocess
 from typing import Iterable, Mapping, Sequence
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -335,6 +337,43 @@ def safe_output_path(output_dir: Path, relative_path: str) -> Path:
     return path
 
 
+def write_bytes_atomic(path: Path, data: bytes) -> None:
+    """Write ``data`` to ``path`` so readers never observe a truncated file.
+
+    The payload is written to a sibling temp file, flushed to disk and then moved
+    into place with ``os.replace``. If the process is interrupted (crash, disk
+    full, network-drive hiccup) the final path either keeps its previous complete
+    content or does not exist, so a later "skip existing" check can never mistake
+    a partial clip for a finished backup.
+    """
+    path = Path(path)
+    try:
+        existing_mode = stat.S_IMODE(path.stat().st_mode)
+    except FileNotFoundError:
+        existing_mode = None
+    # Short, name-independent temp name: never exceeds the filesystem filename limit.
+    tmp = path.with_name(f".tapo-{os.getpid()}-{secrets.token_hex(6)}.tmp")
+    # New files keep the default-umask permissions of ``write_bytes``; when replacing a
+    # file, start private (0600) and copy its mode before any data is written so an
+    # overwrite never widens access to an existing backup.
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
+    fd = os.open(tmp, flags, 0o666 if existing_mode is None else 0o600)
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            if existing_mode is not None:
+                os.chmod(tmp, existing_mode)
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass  # never let cleanup mask the original error (e.g. KeyboardInterrupt)
+        raise
+
+
 def prepare_attachment_path(source_path: Path, attachment_format: str = "mp4") -> Path:
     """Return a Slack/Hermes-friendly attachment path for a saved clip.
 
@@ -614,7 +653,7 @@ def run_watch_once(paths: WatchPaths | None = None, settings: WatchSettings | No
         out_path.parent.mkdir(parents=True, exist_ok=True)
         if not out_path.exists():
             content = TapoCareClient(session).download_bytes(candidate.url)
-            out_path.write_bytes(decrypt_tapo_payload(content, candidate.key_b64))
+            write_bytes_atomic(out_path, decrypt_tapo_payload(content, candidate.key_b64))
         should_notify = should_notify_candidate(candidate, notification_filter)
         seen[clip_id] = {
             "first_seen_at": now,
