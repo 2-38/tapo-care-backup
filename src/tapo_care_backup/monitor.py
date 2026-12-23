@@ -11,6 +11,7 @@ from pathlib import Path
 import re
 import secrets
 import shutil
+import stat
 import subprocess
 from typing import Iterable, Mapping, Sequence
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -346,16 +347,30 @@ def write_bytes_atomic(path: Path, data: bytes) -> None:
     a partial clip for a finished backup.
     """
     path = Path(path)
+    try:
+        existing_mode = stat.S_IMODE(path.stat().st_mode)
+    except FileNotFoundError:
+        existing_mode = None
     # Short, name-independent temp name: never exceeds the filesystem filename limit.
     tmp = path.with_name(f".tapo-{os.getpid()}-{secrets.token_hex(6)}.tmp")
+    # New files keep the default-umask permissions of ``write_bytes``; when replacing a
+    # file, start private (0600) and copy its mode before any data is written so an
+    # overwrite never widens access to an existing backup.
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
+    fd = os.open(tmp, flags, 0o666 if existing_mode is None else 0o600)
     try:
-        with open(tmp, "wb") as handle:
+        with os.fdopen(fd, "wb") as handle:
+            if existing_mode is not None:
+                os.chmod(tmp, existing_mode)
             handle.write(data)
             handle.flush()
             os.fsync(handle.fileno())
         os.replace(tmp, path)
     except BaseException:
-        tmp.unlink(missing_ok=True)
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass  # never let cleanup mask the original error (e.g. KeyboardInterrupt)
         raise
 
 

@@ -922,3 +922,41 @@ def test_run_watch_once_does_not_leave_truncated_clip_when_save_fails(tmp_path, 
     # A partial file here would be treated as "already downloaded" on the next run.
     assert not (paths.output_dir / clip.relative_path).exists()
     assert [p.name for p in (paths.output_dir / "cam" / "2026-06-20").iterdir()] == []
+
+
+def test_write_bytes_atomic_preserves_private_mode_of_existing_file(tmp_path):
+    target = tmp_path / "clip.ts"
+    target.write_bytes(b"old")
+    os.chmod(target, 0o600)
+    old_umask = os.umask(0o022)
+    try:
+        monitor.write_bytes_atomic(target, b"new")
+    finally:
+        os.umask(old_umask)
+
+    assert target.read_bytes() == b"new"
+    assert (target.stat().st_mode & 0o777) == 0o600
+
+
+def test_write_bytes_atomic_new_file_uses_default_umask(tmp_path):
+    target = tmp_path / "clip.ts"
+    old_umask = os.umask(0o027)
+    try:
+        monitor.write_bytes_atomic(target, b"new")
+    finally:
+        os.umask(old_umask)
+
+    assert (target.stat().st_mode & 0o777) == 0o640
+
+
+def test_write_bytes_atomic_reraises_original_error_when_cleanup_fails(tmp_path, monkeypatch):
+    target = tmp_path / "clip.ts"
+    _fail_final_replace(monkeypatch)
+
+    def broken_unlink(self, missing_ok=False):
+        raise PermissionError("cleanup failed")
+
+    monkeypatch.setattr(monitor.Path, "unlink", broken_unlink)
+
+    with pytest.raises(OSError, match="simulated crash"):
+        monitor.write_bytes_atomic(target, b"payload")
